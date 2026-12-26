@@ -1,148 +1,171 @@
 <script setup>
+import { computed, onUnmounted, reactive, ref, watch } from 'vue';
 
-import {computed, onUnmounted, reactive, ref} from 'vue';
- 
-
-const numbers = reactive(Array(75).fill(null));
-const numberInput = ref('');
-const lastNumber = ref(null);
-const tombolaRunning = ref(false);
-let tombolaTimer = null;
-const grid = computed(() => {
-  
-  return {
-    B: numbers.slice(0, 15),
-    I: numbers.slice(15, 30),
-    N: numbers.slice(30, 45),
-    G: numbers.slice(45, 60),
-    O: numbers.slice(60, 75)
-  };
+const gameType = ref('bingo');
+const gameNumbers = reactive({
+  bingo: Array(75).fill(null),
+  tambola: Array(90).fill(null)
 });
-const availableNumbers = computed(() => numbers
+const lastNumbers = reactive({ bingo: null, tambola: null });
+const numberInput = ref('');
+const autoRunning = ref(false);
+let autoTimer = null;
+const gameConfig = computed(() => gameType.value === 'bingo'
+  ? { label: 'Bingo', max: 75 }
+  : { label: 'Tambola', max: 90 });
+const numbers = computed(() => gameNumbers[gameType.value]);
+const lastNumber = computed(() => lastNumbers[gameType.value]);
+const grid = computed(() => ({
+  B: numbers.value.slice(0, 15),
+  I: numbers.value.slice(15, 30),
+  N: numbers.value.slice(30, 45),
+  G: numbers.value.slice(45, 60),
+  O: numbers.value.slice(60, 75)
+}));
+const availableNumbers = computed(() => numbers.value
   .map((number, index) => number === null ? index + 1 : null)
   .filter(number => number !== null));
 
-const adicionar = () => {
-  const num = parseInt(numberInput.value);
-  if (isNaN(num) || num < 1 || num > 75) {
-    alert('Por favor, insira um número válido entre 1 e 75.');
+const addNumber = (num) => {
+  if (!Number.isInteger(num) || num < 1 || num > gameConfig.value.max) {
+    alert(`Por favor, insira um número válido entre 1 e ${gameConfig.value.max}.`);
+    return;
+  }
+  if (numbers.value[num - 1] !== null) {
+    alert('Este número já foi sorteado.');
+    return;
+  }
+
+  numbers.value[num - 1] = num;
+  lastNumbers[gameType.value] = num;
+  if (availableNumbers.value.length === 0) stopAuto();
+};
+
+const addChosenNumber = () => {
+  const num = Number(numberInput.value);
+  if (numberInput.value === '' || !Number.isInteger(num) || num < 1 || num > gameConfig.value.max) {
+    alert(`Por favor, insira um número válido entre 1 e ${gameConfig.value.max}.`);
     numberInput.value = '';
     return;
   }
-  if (numbers[num - 1] !== null) {
+  if (numbers.value[num - 1] !== null) {
     alert('Este número já foi sorteado.');
     numberInput.value = '';
     return;
   }
-  numbers[num - 1] = num;
-  lastNumber.value = num;
-  if (availableNumbers.value.length === 0) pararTombola();
-
+  addNumber(num);
   numberInput.value = '';
 };
 
-const sortear = () => {
+const drawRandomNumber = () => {
   if (availableNumbers.value.length === 0) {
-    pararTombola();
+    stopAuto();
     return;
   }
 
   const index = Math.floor(Math.random() * availableNumbers.value.length);
   const number = availableNumbers.value[index];
-  numbers[number - 1] = number;
-  lastNumber.value = number;
-
-  if (availableNumbers.value.length === 0) {
-    pararTombola();
-  }
+  addNumber(number);
 };
 
-const pararTombola = () => {
-  if (tombolaTimer !== null) {
-    clearInterval(tombolaTimer);
-    tombolaTimer = null;
+const stopAuto = () => {
+  if (autoTimer !== null) {
+    clearInterval(autoTimer);
+    autoTimer = null;
   }
-  tombolaRunning.value = false;
+  autoRunning.value = false;
 };
 
-const alternarTombola = () => {
-  if (tombolaRunning.value) {
-    pararTombola();
+const toggleAuto = () => {
+  if (autoRunning.value) {
+    stopAuto();
     return;
   }
   if (availableNumbers.value.length === 0) return;
 
-  tombolaRunning.value = true;
-  sortear();
-  if (tombolaRunning.value) {
-    tombolaTimer = setInterval(sortear, 2000);
+  autoRunning.value = true;
+  drawRandomNumber();
+  if (autoRunning.value) {
+    autoTimer = setInterval(drawRandomNumber, 2000);
   }
 };
 
-const restart  = () =>{
-  if (confirm('deseja reiniciar?', 'Sim', 'Não')){
-    pararTombola();
-    numbers.fill(null);
-    lastNumber.value = null;
+const restart = () => {
+  if (confirm(`Deseja reiniciar a partida de ${gameConfig.value.label}?`)) {
+    stopAuto();
+    numbers.value.fill(null);
+    lastNumbers[gameType.value] = null;
     numberInput.value = '';
   }
-}
+};
 
-onUnmounted(pararTombola);
+watch(gameType, () => {
+  stopAuto();
+  numberInput.value = '';
+});
+
+onUnmounted(stopAuto);
 </script>
 
 <template>
   <div id="app">
     <div class="header" aria-live="polite">
+    <label class="game-selector">
+      Jogo
+      <select v-model="gameType">
+        <option value="bingo">Bingo (1–75)</option>
+        <option value="tambola">Tambola (1–90)</option>
+      </select>
+    </label>
       <template v-if="lastNumber !== null">
-        <span>Último número</span>
+      <span>Último número sorteado</span>
         <strong>{{ lastNumber }}</strong>
       </template>
     </div>
-    <div class="grid">
-    <div class="numbers">
-      <h1>B</h1>
-      <div class="number" v-for="(n, index) in grid.B" :key="index" :class="{ 'last-number': lastNumber !== null && n === lastNumber }">
+    <div v-if="gameType === 'bingo'" class="bingo-grid">
+    <div v-for="letter in ['B', 'I', 'N', 'G', 'O']" :key="letter" class="numbers">
+      <h1>{{ letter }}</h1>
+      <div
+        v-for="(n, index) in grid[letter]"
+        :key="index"
+        class="number"
+        :class="{ 'last-number': lastNumber !== null && n === lastNumber }"
+      >
         {{ n }}
       </div>
-    </div>
-    <div class="numbers">
-      <h1>I</h1>
-      <div class="number" v-for="(n, index) in grid.I" :key="index" :class="{ 'last-number': lastNumber !== null && n === lastNumber }">
-        {{ n }}
       </div>
     </div>
-    <div class="numbers">
-    <h1>N</h1>
-    <div class="number" v-for="(n, index) in grid.N" :key="index" :class="{ 'last-number': lastNumber !== null && n === lastNumber }">
+    <div v-else class="tambola-grid">
+    <div
+      v-for="(n, index) in numbers"
+      :key="index"
+      class="number"
+      :class="{ 'last-number': lastNumber !== null && n === lastNumber }"
+    >
       {{ n }}
     </div>
     </div>
-    <div class="numbers">
-    <h1>G</h1>
-    <div class="number" v-for="(n, index) in grid.G" :key="index" :class="{ 'last-number': lastNumber !== null && n === lastNumber }">
-      {{ n }}
-    </div>
-    </div>
-    <div class="numbers">
-    <h1>O</h1>
-    <div class="number" v-for="(n, index) in grid.O" :key="index" :class="{ 'last-number': lastNumber !== null && n === lastNumber }">
-      {{ n }}
-    </div>
-    </div>
-  </div>
-  
-  <div class="footer">
+    <div class="footer">
     <button class="restart-btn" @click="restart">Reiniciar</button>
     <div class="draw-controls">
-      <input type="number" min="1" max="75" v-model="numberInput" @keyup.enter="adicionar" placeholder="Próximo número" />
-      <button class="add-btn" @click="adicionar">Adicionar</button>
-      <button class="draw-btn" @click="sortear" :disabled="availableNumbers.length === 0">Sortear número</button>
-      <button class="tombola-btn" @click="alternarTombola" :disabled="!tombolaRunning && availableNumbers.length === 0">
-        {{ tombolaRunning ? 'Parar tômbola' : 'Rodar tômbola' }}
+      <input
+        v-model="numberInput"
+        type="number"
+        min="1"
+        :max="gameConfig.max"
+        @keyup.enter="addChosenNumber"
+        placeholder="Escolher número"
+        aria-label="Número para adicionar"
+      />
+      <button class="add-btn" @click="addChosenNumber">Adicionar número</button>
+      <button class="draw-btn" @click="drawRandomNumber" :disabled="availableNumbers.length === 0">
+        Sortear número
+      </button>
+      <button class="tombola-btn" @click="toggleAuto" :disabled="!autoRunning && availableNumbers.length === 0">
+        {{ autoRunning ? 'Parar automático' : 'Modo automático' }}
       </button>
     </div>
-  </div>
+    </div>
   </div>
 </template>
 
@@ -150,38 +173,70 @@ onUnmounted(pararTombola);
 #app {
   display: flex;
   flex-direction: column;
-
+  min-height: 100vh;
   background-image: url('../public/bg.jpeg');
-   background-size:     cover;                      /* <------ */
-    background-repeat:   no-repeat;
-    background-position: center center;
-  height: 100vh;
+  background-size: cover;
+  background-repeat: no-repeat;
+  background-position: center center;
 }
-.grid{
-  margin: 1rem;
-  display: flex;
-  flex-direction: column;
-  flex-grow: 1;
-  height: 100%;
-  justify-content: space-around;
 
-}
-.header{
-  height: 18vh;
+.header {
+  min-height: 18vh;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   color: #fff;
-  font-size: 1.2rem;
   text-shadow: 1px 1px 3px #000;
 }
+
+.game-selector {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: .5rem;
+  font-size: 1rem;
+}
+
+.game-selector select {
+  padding: .35rem;
+  border-radius: 6px;
+}
+
 .header strong {
   font-size: 3rem;
 }
+
+.bingo-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 1rem;
+}
+
+.tambola-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  grid-template-rows: repeat(10, minmax(0, 1fr));
+  margin: 1rem;
+}
+
 .numbers h1 {
-  font-size: 5vh;
-  width: 4vw;
+  font-size: clamp(1.5rem, 5vh, 3rem);
+  text-align: center;
+}
+
+.numbers {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  align-items: center;
+}
+
+.numbers .number {
+  flex: 1;
+  width: 100%;
 }
 
 .add-btn, .restart-btn, .draw-btn, .tombola-btn {
@@ -216,8 +271,7 @@ button:disabled {
 
 .footer{
   display: flex;
-  padding: .2rem;
-  margin-bottom: 2px;
+  padding: .5rem;
   justify-content: space-between;
   align-items: center;
   gap: .5rem;
@@ -236,28 +290,44 @@ input {
 }
 
 .number {
-  flex: 1 0 ;
-  align-items: center;  
+  display: flex;
+  align-items: center;
   justify-content: center;
-  font-size: 5vw;
+  min-width: 0;
+  font-size: clamp(.7rem, 3vw, 2rem);
   text-align: center;
-  
   background-color: #ffb700d7;
   border: 1px solid #fff;
-  box-sizing:border-box
 }
-.last-number{
+
+.last-number {
   background-color: #ff00005b;
 }
+
 @media (max-width: 600px) {
   .footer {
-    align-items: flex-end;
+    align-items: stretch;
+    flex-direction: column;
   }
+
   .draw-controls {
-    max-width: 75%;
+    justify-content: center;
   }
+
   .draw-controls input {
-    width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .bingo-grid {
+    margin: .5rem;
+  }
+
+  .tambola-grid {
+    margin: .5rem;
+  }
+
+  .numbers h1 {
+    font-size: 1.5rem;
   }
 }
 </style>
